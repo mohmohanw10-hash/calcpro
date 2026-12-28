@@ -5,7 +5,8 @@ import kotlin.math.max
 
 /**
  * خطوات مبسطة للحل تُعرض تحت العملية قبل الناتج:
- * فك الأقواس في الضرب (3×(4+1) → 3×4 + 3×1)، ترتيب العمليات، والنواتج الوسطية.
+ * فك الأقواس في الضرب (3×(4+1) → 3×4 + 3×1)، تفكيك الأسس لضرب متكرر (2^3 → 2×2×2)،
+ * ترتيب العمليات، والنواتج الوسطية.
  * ترجع قائمة بالنصوص الوسيطة (بدون العملية الأصلية وبدون الناتج النهائي)،
  * أو null لو التعبير مش قابل للتفصيل أو لو الناتج المحسوب اختلف عن نتيجة المحرك.
  */
@@ -34,6 +35,18 @@ object Steps {
                     if (dp != disp) {
                         expanded++
                         cur = d
+                        if (!(cur.size == 1 && isNum(cur[0]))) addStep(steps, cur)
+                        continue
+                    }
+                }
+            }
+            if (expanded < 6) {
+                val pe = expandPowers(cur)
+                if (pe != null) {
+                    val pd = pretty(pe)
+                    if (pd != disp) {
+                        expanded++
+                        cur = pe
                         if (!(cur.size == 1 && isNum(cur[0]))) addStep(steps, cur)
                         continue
                     }
@@ -249,7 +262,7 @@ object Steps {
             var sign = p.first
             if (neg) sign = if (sign == '+') '-' else '+'
             if (idx == 0) {
-                if (sign == '-') out.add(Tk('o', '-'))
+                if (sign == '-') out.add(Tk('o', "-"))
             } else {
                 out.add(Tk('o', sign.toString()))
             }
@@ -296,6 +309,36 @@ object Steps {
                     return out
                 }
             }
+        }
+        return null
+    }
+
+    private fun expandPowers(cur: List<Tk>): List<Tk>? {
+        val n = cur.size
+        for (i in 0 until n - 2) {
+            val b = cur[i]
+            if (!isNum(b)) continue
+            if (!isOp(cur[i + 1], "^")) continue
+            val e = cur[i + 2]
+            if (!isNum(e)) continue
+            val ev = e.nv ?: continue
+            if (ev % 1.0 != 0.0 || ev < 2.0 || ev > 8.0) continue
+            // right-assoc: leave a^b^c for the rightmost first
+            if (i + 3 < n && isOp(cur[i + 3], "^")) continue
+            // don't expand a base that is itself an exponent
+            if (i > 0 && isOp(cur[i - 1], "^")) continue
+            if ((b.nv ?: 0.0) < 0) continue
+            val times = ev.toInt()
+            val rep = ArrayList<Tk>()
+            for (t in 0 until times) {
+                if (t > 0) rep.add(Tk('o', "*"))
+                rep.add(Tk('n', b.text, b.nv))
+            }
+            val out = ArrayList<Tk>()
+            out.addAll(cur.subList(0, i))
+            out.addAll(rep)
+            out.addAll(cur.subList(i + 3, n))
+            return out
         }
         return null
     }
@@ -415,12 +458,26 @@ object Steps {
             if (best in 2..4 && !produced && isNum(t) && k + 2 < r) {
                 val op = cur[k + 1]
                 if (op.kind == 'o' && precOf(op.text) == best && isNum(cur[k + 2])) {
-                    if (best == 4 && k + 3 < r && isOp(cur[k + 3], "^")) {
-                        out.add(t); k++; produced = false; continue
+                    if (best == 4) {
+                        if (k + 3 < r && isOp(cur[k + 3], "^")) {
+                            out.add(t); k++; produced = false; continue
+                        }
+                        val v = applyOp(op.text, t.nv!!, cur[k + 2].nv!!) ?: return null
+                        out.add(numTok(v))
+                        k += 3; produced = true; continue
                     }
-                    val v = applyOp(op.text, t.nv!!, cur[k + 2].nv!!) ?: return null
-                    out.add(numTok(v))
-                    k += 3; produced = true; continue
+                    // collapse the whole same-precedence chain left-to-right (2×2×2 → 8)
+                    var acc = t.nv!!
+                    var j = k + 1
+                    while (j + 1 < r && cur[j].kind == 'o' && precOf(cur[j].text) == best && isNum(cur[j + 1])) {
+                        val v = applyOp(cur[j].text, acc, cur[j + 1].nv!!) ?: return null
+                        acc = v
+                        j += 2
+                    }
+                    out.add(numTok(acc))
+                    k = j
+                    produced = true
+                    continue
                 }
             }
             out.add(t); k++; produced = false
