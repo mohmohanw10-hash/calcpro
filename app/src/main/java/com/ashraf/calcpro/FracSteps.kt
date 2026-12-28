@@ -3,6 +3,7 @@ package com.ashraf.calcpro
 import java.math.BigInteger
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.max
 
 /** «3 1/5» (رقم وبعده كسر بمسافة) = 3 + 1/5 */
 val MIXED_FRAC = Regex("(\\d+)\\s+(\\d+)\\s*/\\s*(\\d+)")
