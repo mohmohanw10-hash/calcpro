@@ -20,11 +20,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Fetch source from bootstrap release (only when app/ is absent)
-        if: ${{ hashFiles('app/build.gradle.kts') == '' }}
+      - name: Fetch source from bootstrap release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SRC_TAG: src-1.0
+          SRC_TAG: src-1.1
         run: |
           set -e
           rm -rf /tmp/src && mkdir -p /tmp/src
