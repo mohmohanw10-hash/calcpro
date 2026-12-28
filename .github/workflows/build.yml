@@ -1,0 +1,78 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to attach the APK to'
+        required: false
+        default: 'calcpro-1.0-app'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch source from bootstrap release (only when app/ is absent)
+        if: ${{ hashFiles('app/build.gradle.kts') == '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SRC_TAG: src-1.0
+        run: |
+          set -e
+          rm -rf /tmp/src && mkdir -p /tmp/src
+          gh release download "$SRC_TAG" -R "${GITHUB_REPOSITORY}" -p 'calcpro-*-src.zip' -D /tmp/src
+          unzip -q -o /tmp/src/calcpro-*-src.zip -d .
+          ls -la app/build.gradle.kts
+
+      - name: Save source into the repository
+        continue-on-error: true
+        run: |
+          set -e
+          git add -A ':!.github/workflows'
+          if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source [skip ci]"
+          git push origin HEAD:${{ github.ref_name }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.2'
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Verify and name APK
+        run: |
+          set -e
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt" dump badging "$APK" | grep -E "^package:"
+          "$BT/apksigner" verify --print-certs "$APK" || true
+          cp "$APK" app/build/outputs/apk/debug/calcpro-1.0-debug.apk
+          ls -l app/build/outputs/apk/debug/calcpro-1.0-debug.apk
+          sha256sum app/build/outputs/apk/debug/calcpro-1.0-debug.apk
+
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.release_tag || 'calcpro-1.0-app' }}
+        run: |
+          set -e
+          if ! gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "${{ github.repository }}" --title "$TAG" --notes "APK $TAG" --latest
+          fi
+          gh release upload "$TAG" -R "${{ github.repository }}" app/build/outputs/apk/debug/calcpro-1.0-debug.apk --clobber
