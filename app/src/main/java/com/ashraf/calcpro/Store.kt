@@ -15,6 +15,8 @@ object Store {
     fun seti(k: String, v: Int) { sp.edit().putInt(k, v).apply() }
     fun dbl(k: String, d: Double = 0.0): Double = sp.getString(k, null)?.toDoubleOrNull() ?: d
     fun setd(k: String, v: Double) { sp.edit().putString(k, v.toString()).apply() }
+    fun f(k: String, d: Float = 0f): Float = sp.getFloat(k, d)
+    fun setf(k: String, v: Float) { sp.edit().putFloat(k, v).apply() }
 
     fun loadCalcState(): CalcState {
         val ang = try { AngleMode.valueOf(sp.getString("angle", "DEG") ?: "DEG") } catch (e: Throwable) { AngleMode.DEG }
