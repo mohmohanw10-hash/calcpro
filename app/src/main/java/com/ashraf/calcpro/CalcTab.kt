@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,6 +44,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,12 +56,13 @@ import kotlinx.coroutines.withContext
 
 private class EvalOut(val value: Double, val err: String?, val snap: CalcState?, val assign: String?)
 
+// + في الصف الثاني و = في الصف الثالث (قريبة من فوق)
 private val MAIN_KEYS: List<Triple<String, String, Int>> = listOf(
     Triple("(", "(", 0), Triple(")", ")", 0), Triple("%", "%", 0), Triple("AC", "#clear", 2), Triple("⌫", "#back", 2),
-    Triple("7", "7", 0), Triple("8", "8", 0), Triple("9", "9", 0), Triple("÷", "÷", 1), Triple("√", "√(", 1),
-    Triple("4", "4", 0), Triple("5", "5", 0), Triple("6", "6", 0), Triple("×", "×", 1), Triple("^", "^", 1),
-    Triple("1", "1", 0), Triple("2", "2", 0), Triple("3", "3", 0), Triple("−", "−", 1), Triple("!", "!", 1),
-    Triple("0", "0", 0), Triple(".", ".", 0), Triple("π", "π", 0), Triple("+", "+", 1), Triple("=", "#eq", 3)
+    Triple("7", "7", 0), Triple("8", "8", 0), Triple("9", "9", 0), Triple("÷", "÷", 1), Triple("+", "+", 1),
+    Triple("4", "4", 0), Triple("5", "5", 0), Triple("6", "6", 0), Triple("×", "×", 1), Triple("=", "#eq", 3),
+    Triple("1", "1", 0), Triple("2", "2", 0), Triple("3", "3", 0), Triple("−", "−", 1), Triple("√", "√(", 1),
+    Triple("0", "0", 0), Triple(".", ".", 0), Triple("π", "π", 0), Triple("^", "^", 1), Triple("!", "!", 1)
 )
 
 private val FN_KEYS: List<Pair<String, String>> = listOf(
@@ -72,14 +76,26 @@ private val FN_KEYS: List<Pair<String, String>> = listOf(
 )
 
 @Composable
-private fun KeyGrid(rows: List<List<Triple<String, String, Int>>>, onClick: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun KeyGrid(
+    rows: List<List<Triple<String, String, Int>>>,
+    modifier: Modifier = Modifier,
+    stretch: Boolean = true,
+    keyHeight: Dp = 46.dp,
+    onClick: (String) -> Unit
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in rows) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val rowMod = if (stretch) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(keyHeight)
+            Row(rowMod, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((lab, act, style) in row) {
-                    KeyBtn(lab, { onClick(act) }, Modifier.weight(1f), style = style, fs = if (style == 4) 15 else 21)
+                    KeyBtn(
+                        lab, { onClick(act) },
+                        Modifier.weight(1f).fillMaxHeight(),
+                        style = style,
+                        fs = if (style == 4) 15 else if (style == 3) 26 else 23
+                    )
                 }
-                repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(5 - row.size) { Spacer(Modifier.weight(1f).fillMaxHeight()) }
             }
         }
     }
@@ -103,7 +119,8 @@ fun CalcTab(
     var result by remember { mutableStateOf(Store.s("calc_result", "0")) }
     var isErr by remember { mutableStateOf(Store.b("calc_err", false)) }
     var frac by remember { mutableStateOf(Store.s("calc_frac", "")) }
-    var preview by remember { mutableStateOf("") }
+    var preview by remember { mutableStateOf("= 0") }
+    var stepsText by remember { mutableStateOf("") }
     var fxOpen by remember { mutableStateOf(false) }
     var kbOn by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -186,7 +203,7 @@ fun CalcTab(
             "#clear" -> {
                 tfv = TextFieldValue("", TextRange(0))
                 Store.set("calc_expr", "")
-                result = "0"; isErr = false; frac = ""; preview = ""; justEval = false
+                result = "0"; isErr = false; frac = ""; preview = "= 0"; stepsText = ""; justEval = false
                 Store.set("calc_result", "0"); Store.setb("calc_err", false); Store.set("calc_frac", "")
             }
             "#back" -> {
@@ -213,39 +230,58 @@ fun CalcTab(
     }
 
     LaunchedEffect(tfv.text, angle) {
-        preview = ""
         val s = tfv.text.trim()
-        if (s.isEmpty() || s.contains("=")) return@LaunchedEffect
+        if (s.isEmpty() || s.contains("=")) {
+            preview = "= 0"
+            stepsText = ""
+            return@LaunchedEffect
+        }
         delay(120)
-        val res = withContext(Dispatchers.Default) {
+        val out = withContext(Dispatchers.Default) {
             try {
-                TimeCap.start(600)
-                val v = MathEval.evalStr(s, st.snapshot())
-                if (v.isFinite() && !Regex("^[\\d.\\s]+$").matches(s)) "= " + fmt(v) else ""
+                TimeCap.start(800)
+                val snap = st.snapshot()
+                val v = MathEval.evalStr(s, snap)
+                val plain = Regex("^[\\d.\\s]+$").matches(s)
+                val pv = if (v.isFinite() && !plain) "= " + fmt(v) else ""
+                val stt = if (v.isFinite() && !plain) Steps.compute(s, snap, v).orEmpty().joinToString(" = ") else ""
+                Pair(pv, stt)
             } catch (e: Throwable) {
-                ""
+                Pair("", "")
             } finally {
                 TimeCap.stop()
             }
         }
-        preview = res
+        preview = out.first
+        stepsText = out.second
     }
 
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        CCard {
+    val previewShown = when {
+        tfv.text.isBlank() -> "= 0"
+        preview.isNotEmpty() -> preview
+        else -> "= …"
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // منطقة العرض: ارتفاع محسوب بالوزن وكل السطور بارتفاع ثابت حتى لا تتحرك اللوحة
+        Column(
+            Modifier.fillMaxWidth().weight(0.62f).clip(RoundedCornerShape(20.dp))
+                .background(c.card).padding(12.dp)
+        ) {
             val tfStyle = TextStyle(
-                color = c.text, fontSize = 26.sp, fontFamily = FontFamily.Monospace,
+                color = c.text, fontSize = 27.sp, fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Right
             )
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 OutlinedTextField(
                     value = tfv,
                     onValueChange = { nv -> tfv = nv; Store.set("calc_expr", nv.text); justEval = false },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     readOnly = !kbOn,
                     textStyle = tfStyle,
-                    placeholder = { Text("0", color = c.muted, fontSize = 26.sp, fontFamily = FontFamily.Monospace) },
-                    singleLine = true,
+                    placeholder = { Text("0", color = c.muted, fontSize = 27.sp, fontFamily = FontFamily.Monospace) },
+                    singleLine = false,
+                    maxLines = 6,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { doEval() }),
                     shape = RoundedCornerShape(0.dp),
@@ -256,30 +292,66 @@ fun CalcTab(
                     )
                 )
             }
-            if (preview.isNotEmpty()) {
-                Text(preview, color = c.muted, fontSize = 16.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
+            // سطر خطوات الحل (ارتفاع ثابت)
+            Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.CenterEnd) {
+                if (stepsText.isNotEmpty()) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            stepsText, color = c.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Right, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
-            Text(
-                if (busy) "…" else result,
-                color = if (isErr) c.err else c.text,
-                fontSize = if (isErr) 15.sp else 40.sp,
-                fontWeight = if (isErr) FontWeight.SemiBold else FontWeight.ExtraBold,
-                textAlign = TextAlign.Right,
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
-            )
-            if (frac.isNotEmpty()) {
-                Text(frac, color = c.ok, fontSize = 15.sp, textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
+            // سطر المعاينة اللحظية (ارتفاع ثابت، ظاهر دايماً)
+            Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.CenterEnd) {
+                Text(
+                    previewShown, color = c.muted, fontSize = 14.sp, fontFamily = FontFamily.Monospace,
+                    textAlign = TextAlign.Right, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-            if (!isErr && result.isNotEmpty() && result != "0") {
-                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CChip("📋 نسخ الناتج", onClick = { copyText(ctx, result) }, fs = 12)
-                    CChip("📤 مشاركة", onClick = { shareText(ctx, "${tfv.text.trim()} = $result") }, fs = 12)
+            // النتيجة (ارتفاع ثابت)
+            val rfs = when {
+                isErr -> 15.sp
+                result.length <= 10 -> 38.sp
+                result.length <= 16 -> 27.sp
+                else -> 20.sp
+            }
+            Row(Modifier.fillMaxWidth().height(46.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (busy) "…" else result,
+                    color = if (isErr) c.err else c.text,
+                    fontSize = rfs,
+                    fontWeight = if (isErr) FontWeight.SemiBold else FontWeight.ExtraBold,
+                    textAlign = TextAlign.Right,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!isErr && result.isNotEmpty() && result != "0") {
+                    Spacer(Modifier.width(6.dp))
+                    CChip("📋", onClick = { copyText(ctx, result) }, fs = 13)
+                    Spacer(Modifier.width(4.dp))
+                    CChip("📤", onClick = { shareText(ctx, "${tfv.text.trim()} = $result") }, fs = 13)
+                }
+            }
+            // الكسر (ارتفاع ثابت)
+            Box(Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.CenterEnd) {
+                if (frac.isNotEmpty()) {
+                    Text(
+                        frac, color = c.ok, fontSize = 12.sp, textAlign = TextAlign.Right,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
 
+        Spacer(Modifier.height(6.dp))
+
         Row(
-            Modifier.fillMaxWidth().padding(bottom = 10.dp).horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             CChip("fx دوال", onClick = { fxOpen = !fxOpen }, fs = 13)
@@ -292,17 +364,14 @@ fun CalcTab(
         }
 
         if (fxOpen) {
-            Box(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                KeyGrid(FN_KEYS.map { Triple(it.first, it.second, 4) }.chunked(5)) { act -> press(act) }
+            Box(Modifier.fillMaxWidth().height(142.dp).padding(bottom = 4.dp).verticalScroll(rememberScrollState())) {
+                KeyGrid(
+                    FN_KEYS.map { Triple(it.first, it.second, 4) }.chunked(5),
+                    stretch = false, keyHeight = 42.dp
+                ) { act -> press(act) }
             }
         }
 
-        Box(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-            KeyGrid(MAIN_KEYS.chunked(5)) { act -> press(act) }
-        }
-
-        NoteText("نصائح: يمكنك كتابة 2x و3(4+1) بدون علامة ضرب، وتعريف متغير مثل a=5 ثم استخدامه. ans هو آخر نتيجة.")
-        Spacer(Modifier.height(16.dp))
+        KeyGrid(MAIN_KEYS.chunked(5), Modifier.fillMaxWidth().weight(1f), stretch = true) { act -> press(act) }
     }
 }
-

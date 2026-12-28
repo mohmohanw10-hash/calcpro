@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,13 +27,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         Store.init(this)
         setContent { CalcApp() }
     }
@@ -46,12 +54,21 @@ fun CalcApp() {
     var tab by remember { mutableStateOf(Store.i("tab", 0)) }
     var showHelp by remember { mutableStateOf(!Store.b("helpSeen", false)) }
     var historyOpen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(Store.loadHistory()) }
     val st = remember { Store.loadCalcState() }
     val tabs = listOf("الحاسبة", "الرسم البياني", "المعادلات", "التفاضل والتكامل", "المصفوفات", "الإحصاء", "التحويلات")
+    val noHaptic = remember {
+        object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {}
+        }
+    }
 
-    CompositionLocalProvider(LocalPal provides c) {
-        Box(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().navigationBarsPadding()) {
+    CompositionLocalProvider(LocalPal provides c, LocalHapticFeedback provides noHaptic) {
+        Box(
+            Modifier.fillMaxSize().background(c.bg)
+                .statusBarsPadding().navigationBarsPadding().imePadding()
+        ) {
             if (historyOpen) {
                 HistoryScreen(
                     history = history,
@@ -67,6 +84,8 @@ fun CalcApp() {
                     },
                     onBack = { historyOpen = false }
                 )
+            } else if (settingsOpen) {
+                SettingsScreen(onBack = { settingsOpen = false })
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).padding(top = 6.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -82,6 +101,7 @@ fun CalcApp() {
                             CChip(if (dark) "☀" else "☾", onClick = {
                                 dark = !dark; Store.set("theme", if (dark) "dark" else "light")
                             })
+                            CChip("⚙", onClick = { settingsOpen = true })
                             CChip("؟", onClick = { showHelp = true })
                         }
                     }
