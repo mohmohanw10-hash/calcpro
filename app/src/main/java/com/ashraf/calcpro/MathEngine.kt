@@ -515,7 +515,7 @@ fun rref(M0: Mat): RrefRes {
 fun det(M: Mat): Double {
     val n = M.size
     if (M.any { it.size != n }) throw CalcError("المحدد يتطلب مصفوفة مربعة")
-    val A = mClone(M).toMutableList()
+    val A = mClone(M).map { it.toMutableList() }.toMutableList()
     var d = 1.0
     var mx = 0.0
     for (r in A) for (v in r) mx = max(mx, abs(v))
@@ -758,7 +758,7 @@ fun detectPoly(f: (Double) -> Double, maxDeg: Int = 8): List<Double>? {
             val r = floor(v + 0.5)
             if (abs(v - r) < 1e-7 * (1 + abs(r))) r else v
         }.toMutableList()
-        while (c.size > 1 && abs(c[c.last()]) <= 1e-8 * max(1.0, mx)) c.removeAt(c.size - 1)
+        while (c.size > 1 && abs(c.last()) <= 1e-8 * max(1.0, mx)) c.removeAt(c.size - 1)
         fun P(x: Double): Double {
             var s = 0.0
             for (k in c.indices.reversed()) s = s * x + c[k]

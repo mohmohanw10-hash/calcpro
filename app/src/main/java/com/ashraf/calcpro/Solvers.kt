@@ -54,7 +54,7 @@ fun solveEquation(sIn: String, st0: CalcState): List<OutLine> {
         val env = mapOf(vn to x)
         return L.fn(env) - R.fn(env)
     }
-    val c = detectPoly(f)
+    val c = detectPoly(::f)
     if (c != null) {
         val deg = c.size - 1
         out.add(OutLine("كثير حدود من الدرجة $deg:", OutKind.NOTE))
