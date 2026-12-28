@@ -7,6 +7,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -162,13 +163,21 @@ fun ActionBtn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
 }
 
 @Composable
-fun KeyBtn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, style: Int = 0, fs: Int = 21) {
+fun KeyBtn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, style: Int = 0, fs: Int = 21, sound: Boolean = true) {
     val c = LocalPal.current
     val bg = when (style) { 1 -> c.key2; else -> c.key }
     val fg = when (style) { 1 -> c.acc; 2 -> c.err; 3 -> Color.White; else -> c.text }
-    val base = modifier.height(54.dp).clip(RoundedCornerShape(15.dp))
+    val base = modifier.clip(RoundedCornerShape(15.dp))
     val m = if (style == 3) base.background(Brush.horizontalGradient(listOf(c.acc, c.acc2))) else base.background(bg)
-    Box(m.clickable { onClick() }, contentAlignment = Alignment.Center) {
+    val interaction = remember { MutableInteractionSource() }
+    // بدون أي مؤثر ضغط (ريفِل/حركة) وبدون هزة: الزر ثابت تماماً، وبيشغّل صوت اللوحة المختار
+    Box(
+        m.clickable(interactionSource = interaction, indication = null, onClick = {
+            if (sound) KeySound.play()
+            onClick()
+        }),
+        contentAlignment = Alignment.Center
+    ) {
         Text(
             text, color = fg, fontSize = fs.sp,
             fontWeight = if (style == 1 || style == 3) FontWeight.Bold else FontWeight.Normal,
@@ -286,6 +295,8 @@ fun HelpDialog(onClose: () -> Unit) {
                     "• المعادلات: معادلة واحدة (كثيرات حدود حتى الدرجة 8 بجذور مركبة، أو عددي)، ونظام معادلات سطر لكل معادلة.",
                     "• التفاضل والتكامل: f(a)، المشتقتان، المماس، النهاية، التكامل المحدد، المجموع Σ، وأكبر/أصغر قيمة في [a,b].",
                     "• المصفوفات والإحصاء والتحويلات: أدخل القيم ثم اضغط العملية أو احسب.",
+                    "• خطوات الحل: تحت العملية يظهر تفصيل مبسط (فك الأقواس وترتيب العمليات والنواتج الوسطية) قبل الناتج عند الإمكان.",
+                    "• الإعدادات ⚙: اختيار صوت أزرار اللوحة من 10 أصوات مختلفة أو بدون صوت.",
                     "كل شيء يُحفظ تلقائيًا ويعمل بدون إنترنت."
                 )
                 Column {
